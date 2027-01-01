@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import { Movie } from './movieTypes';
+import { toStringList } from './toStringList';
 
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/ai-chat`;
 
@@ -15,9 +16,9 @@ function normalizeSuggestion(raw: Record<string, unknown>): Movie {
     title: String(raw.title ?? raw.titleRu ?? 'Без названия'),
     titleRu: String(raw.titleRu ?? raw.title ?? 'Без названия'),
     year: Number(raw.year ?? 0),
-    genre: Array.isArray(raw.genre) ? raw.genre.map(String) : [],
+    genre: toStringList(raw.genre),
     duration: Number(raw.duration ?? 0),
-    mood: Array.isArray(raw.mood) ? raw.mood.map(String) : [],
+    mood: toStringList(raw.mood),
     description: String(raw.description ?? ''),
     director: String(raw.director ?? ''),
     forCompany: raw.forCompany === 'solo' || raw.forCompany === 'pair' || raw.forCompany === 'group' ? raw.forCompany : 'any',

@@ -134,10 +134,11 @@ export async function removeFromCloudLists(
 // Раньше каждый фильм шёл отдельным upsertX(), а тот дважды звал supabase.auth.getUser() —
 // на 200 фильмах это 400 конкурентов за Web Lock 'lock:sb-<ref>-auth-token', и браузер
 // начинал ругаться «Lock was released because another request stole it».
-async function upsertMoviesBatch(
+// Только добавляет: запись, которая уже есть в облаке, файл не меняет и не удаляет —
+// в старой выгрузке лежат старые оценки.
+async function insertNewMovies(
   movies: (Movie | WatchedMovie)[],
   listType: CloudMovieListType,
-  clearFrom: CloudMovieListType[],
 ) {
   if (movies.length === 0) return;
 
@@ -147,12 +148,10 @@ async function upsertMoviesBatch(
     const payload = batch.map(movie => ({ ...toRow(movie, listType), user_id: userId }));
     const { error } = await supabase
       .from('user_movies')
-      .upsert(payload, { onConflict: 'user_id,movie_key,list_type' });
+      .upsert(payload, { onConflict: 'user_id,movie_key,list_type', ignoreDuplicates: true });
 
     if (error) throw error;
   }
-
-  await removeFromCloudLists(movies.map(getMovieDedupKey), clearFrom, userId);
 }
 
 // Читаем всю библиотеку постранично. Раньше стоял .limit(500) — библиотека
@@ -216,12 +215,12 @@ export async function upsertWatchlistMovie(movie: Movie) {
   await removeFromCloudLists(movieKey, ['dismissed']);
 }
 
-export async function upsertWatchlistMovies(movies: Movie[]) {
-  await upsertMoviesBatch(movies, 'watchlist', ['dismissed']);
+export async function insertNewWatchlistMovies(movies: Movie[]) {
+  await insertNewMovies(movies, 'watchlist');
 }
 
-export async function upsertWatchedMovies(movies: WatchedMovie[]) {
-  await upsertMoviesBatch(movies, 'watched', ['watchlist', 'dismissed']);
+export async function insertNewWatchedMovies(movies: WatchedMovie[]) {
+  await insertNewMovies(movies, 'watched');
 }
 
 export async function upsertDismissedMovie(movie: Movie) {
@@ -238,7 +237,10 @@ export async function upsertDismissedMovie(movie: Movie) {
   await removeFromCloudLists(movieKey, ['watchlist']);
 }
 
-export async function upsertWatchedMovie(movie: WatchedMovie) {
+export async function upsertWatchedMovie(
+  movie: WatchedMovie,
+  clearFrom: CloudMovieListType[] = ['watchlist', 'dismissed'],
+) {
   const userId = await getCurrentUserId();
   const payload = { ...toRow(movie, 'watched'), user_id: userId };
   const movieKey = getMovieDedupKey(movie);
@@ -249,6 +251,6 @@ export async function upsertWatchedMovie(movie: WatchedMovie) {
 
   if (error) throw error;
 
-  await removeFromCloudLists(movieKey, ['watchlist', 'dismissed']);
+  await removeFromCloudLists(movieKey, clearFrom);
 }
 
