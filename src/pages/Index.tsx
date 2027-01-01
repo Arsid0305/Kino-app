@@ -4,6 +4,7 @@ import type { Session } from '@supabase/supabase-js';
 import { Clapperboard, Clock, History, Loader2, Search, Sparkles, Star, Trash2, User, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { FilterSection } from '@/components/FilterSection';
+import { FilterSelect } from '@/components/FilterSelect';
 import { MovieCard } from '@/components/MovieCard';
 import { RatingModal } from '@/components/RatingModal';
 import { WatchHistory } from '@/components/WatchHistory';
@@ -20,7 +21,7 @@ import {
   CONTEXT_OPTIONS,
   FORMAT_OPTIONS,
   GENRE_OPTIONS,
-  COUNTRY_OPTIONS,
+  COUNTRY_GROUPS,
   MOOD_OPTIONS,
   COMPANY_OPTIONS,
 } from '@/lib/movieTypes';
@@ -470,9 +471,9 @@ const Index = () => {
               <FilterSection title="Контекст" options={CONTEXT_OPTIONS} selected={filters.context} onSelect={updateFilter('context')} cols={3} />
               <FilterSection title="Формат" options={FORMAT_OPTIONS} selected={filters.format} onSelect={updateFilter('format')} cols={3} />
               <FilterSection title="Жанр" options={GENRE_OPTIONS} selected={filters.genre} onSelect={updateFilter('genre')} cols={3} />
-              <FilterSection title="Страна" options={COUNTRY_OPTIONS} selected={filters.country} onSelect={updateFilter('country')} cols={3} />
               <FilterSection title="Настроение" options={MOOD_OPTIONS} selected={filters.mood} onSelect={updateFilter('mood')} cols={3} />
               <FilterSection title="Компания" options={COMPANY_OPTIONS} selected={filters.company} onSelect={updateFilter('company')} cols={3} />
+              <FilterSelect title="Страна" placeholder="Любая страна" groups={COUNTRY_GROUPS} selected={filters.country} onSelect={updateFilter('country')} />
 
               <AnimatePresence>
                 {hasFilters && (
