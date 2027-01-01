@@ -83,6 +83,22 @@ export function reconcileImportedTypes<T extends MovieIdentity>(
   });
 }
 
+/**
+ * Фильмы из файла, которых ещё нет в библиотеке. Сравниваем название и год; тип, «ё» и
+ * кавычки не важны. Повторы внутри файла тоже убираем: две строки с одним ключом база
+ * в одном запросе не принимает.
+ */
+export function selectNewMovies<T extends MovieIdentity>(incoming: T[], known: MovieIdentity[]): T[] {
+  const keyOf = (movie: MovieIdentity) => `${normalizeTitleForMatch(movie.titleRu || movie.title)}::${movie.year || 0}`;
+  const seen = new Set(known.map(keyOf));
+  return incoming.filter(movie => {
+    const key = keyOf(movie);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export function buildStableMovieId(prefix: string, movie: MovieIdentity, externalId?: string | number | null): string {
   const identity = getMovieIdentityKey(movie);
   const normalizedExternalId = typeof externalId === 'string' ? externalId.trim() : externalId;

@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Bot, Check, Clock, EyeOff, Loader2, Send, Sparkles, Star, Trash2, User, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import type { Session } from '@supabase/supabase-js';
+import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { FilterState, Movie, WatchedMovie, MOOD_OPTIONS } from '@/lib/movieTypes';
 
@@ -13,6 +14,8 @@ const moodLabel = (m: string) => {
 };
 import { buildFilterSummary, buildTasteProfileSummary, toMovieContext } from '@/lib/tasteProfile';
 import { loadChatMessages, saveChatMessage, StoredChatMessage } from '@/lib/chatStore';
+import { buildChatContext, CHAT_LIMITS } from '@/lib/chatContext';
+import { toStringList } from '@/lib/toStringList';
 import { collectTitleKeys, getMovieDedupKey } from '@/lib/movieIdentity';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import { providerTabClass } from '@/lib/providerTab';
@@ -61,20 +64,22 @@ async function getAccessToken(): Promise<string> {
 }
 
 function normalizeSuggestions(movies: Movie[] | undefined): Movie[] {
-  return (movies ?? []).map((movie, index) => ({
+  const list = Array.isArray(movies) ? movies.filter(movie => movie && typeof movie === 'object') : [];
+  return list.map((movie, index) => ({
     ...movie,
     id: movie.id || `chat:${crypto.randomUUID()}:${index}`,
-    title: movie.title || movie.titleRu || 'Без названия',
-    titleRu: movie.titleRu || movie.title || 'Без названия',
-    genre: movie.genre ?? [],
-    mood: movie.mood ?? [],
-    timeOfDay: movie.timeOfDay ?? ['evening'],
+    title: String(movie.title || movie.titleRu || 'Без названия'),
+    titleRu: String(movie.titleRu || movie.title || 'Без названия'),
+    genre: toStringList(movie.genre),
+    mood: toStringList(movie.mood),
+    timeOfDay: Array.isArray(movie.timeOfDay) ? movie.timeOfDay : ['evening'],
     format: movie.format ?? 'medium',
     forCompany: movie.forCompany ?? 'any',
-    description: movie.description ?? '',
-    director: movie.director ?? '',
+    description: String(movie.description ?? ''),
+    director: toStringList(movie.director).join(', '),
     duration: Number(movie.duration ?? 0),
     year: Number(movie.year ?? 0),
+    reasonToWatch: movie.reasonToWatch ? String(movie.reasonToWatch) : undefined,
     source: 'ai-chat',
   }));
 }
@@ -122,17 +127,16 @@ export const AiAdvisor = ({
   const cloudHistoryEnabled = Boolean(session && !session.user.is_anonymous);
 
   const clearChat = async () => {
-    setMessages([]);
-    if (cloudHistoryEnabled) {
-      try {
-        const { data: userData } = await supabase.auth.getUser();
-        if (userData.user) {
-          await supabase.from('chat_messages').delete().eq('user_id', userData.user.id);
-        }
-      } catch (e) {
-        console.error('Не удалось очистить чат:', e);
+    if (session && cloudHistoryEnabled) {
+      // supabase-js не бросает исключение, а возвращает error.
+      const { error } = await supabase.from('chat_messages').delete().eq('user_id', session.user.id);
+      if (error) {
+        console.error('Не удалось очистить чат:', error);
+        toast.error('Не удалось очистить чат. Проверьте интернет и попробуйте ещё раз.');
+        return;
       }
     }
+    setMessages([]);
   };
 
   const watchedKeys = useMemo(
@@ -206,7 +210,7 @@ export const AiAdvisor = ({
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
         body: JSON.stringify({
           provider,
-          messages: nextConversation.map(m => ({ role: m.role, content: m.content })),
+          messages: buildChatContext(nextConversation),
           filters: buildFilterSummary(filters),
           tasteProfile: buildTasteProfileSummary(watchedMovies, watchlistMovies),
           // Просмотренных — больше: иначе модель предлагает уже виденное (2026-10-02).
@@ -452,6 +456,7 @@ export const AiAdvisor = ({
               <div className="flex gap-2">
                 <input
                   value={input}
+                  maxLength={CHAT_LIMITS.message}
                   onChange={e => setInput(e.target.value)}
                   onKeyDown={e => {
                     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); }

@@ -1,6 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { FilterState, Movie, WatchedMovie } from './movieTypes';
 import { buildFilterSummary, buildTasteProfileSummary, toMovieContext } from './tasteProfile';
+import { toStringList } from './toStringList';
 import { matchesCountry } from './country';
 import { collectTitleKeys, getMovieDedupKey, getTitleKeys } from './movieIdentity';
 
@@ -18,9 +19,9 @@ function normalizeRecommendation(raw: Record<string, unknown>): Movie {
     title: String(raw.title ?? raw.titleRu ?? 'Без названия'),
     titleRu: String(raw.titleRu ?? raw.title ?? 'Без названия'),
     year: Number(raw.year ?? new Date().getFullYear()),
-    genre: Array.isArray(raw.genre) ? raw.genre.map(String) : Array.isArray(raw.genres) ? raw.genres.map(String) : [],
+    genre: toStringList(raw.genre ?? raw.genres),
     duration,
-    mood: Array.isArray(raw.mood) ? raw.mood.map(String) : ['thoughtful'],
+    mood: raw.mood ? toStringList(raw.mood) : ['thoughtful'],
     description: String(raw.description ?? ''),
     director: String(raw.director ?? ''),
     forCompany,

@@ -36,17 +36,19 @@ function downloadTemplate() {
 }
 
 interface FileUploadProps {
-  onMoviesLoaded: (result: ParseResult) => void;
+  // Возвращает, сколько фильмов добавлено; ошибка — если сохранить не удалось.
+  onMoviesLoaded: (result: ParseResult) => Promise<{ watched: number; toWatch: number }>;
 }
 
 export const FileUpload = ({ onMoviesLoaded }: FileUploadProps) => {
   const [isDragging, setIsDragging] = useState(false);
-  const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [message, setMessage] = useState('');
   const [showFormat, setShowFormat] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleFile = async (file: File) => {
+    if (status === 'loading') return;
     if (file.size > 20 * 1024 * 1024) {
       setStatus('error');
       setMessage('Файл слишком большой (макс. 20 МБ)');
@@ -69,12 +71,17 @@ export const FileUpload = ({ onMoviesLoaded }: FileUploadProps) => {
         setMessage('Не удалось найти фильмы в файле');
         return;
       }
-      onMoviesLoaded(result);
+      setStatus('loading');
+      const added = await onMoviesLoaded(result);
       setStatus('success');
       const parts: string[] = [];
-      if (result.watched.length) parts.push(`${result.watched.length} просмотренных`);
-      if (result.toWatch.length) parts.push(`${result.toWatch.length} к просмотру`);
-      setMessage(`Загружено: ${parts.join(', ')}`);
+      if (added.watched) parts.push(`${added.watched} просмотренных`);
+      if (added.toWatch) parts.push(`${added.toWatch} к просмотру`);
+      const skipped = total - added.watched - added.toWatch;
+      setMessage([
+        parts.length ? `Добавлено: ${parts.join(', ')}` : 'Новых фильмов в файле нет',
+        skipped ? `пропущено повторов: ${skipped}` : '',
+      ].filter(Boolean).join('; '));
       setTimeout(() => { setStatus('idle'); setMessage(''); }, 5000);
     } catch (e) {
       setStatus('error');
@@ -169,6 +176,8 @@ export const FileUpload = ({ onMoviesLoaded }: FileUploadProps) => {
             <p className="text-[10px] text-muted-foreground/60">Нажмите или перетащите</p>
           </div>
         )}
+
+        {status === 'loading' && <p className="text-sm text-muted-foreground">Сохраняю фильмы...</p>}
 
         {status === 'success' && (
           <div className="space-y-1">

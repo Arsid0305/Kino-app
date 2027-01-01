@@ -27,17 +27,19 @@ import {
 } from '@/lib/movieTypes';
 import { getRecommendation } from '@/lib/movieEngine';
 import { MOVIE_DATABASE } from '@/lib/movieData';
-import { getMovieDedupKey, mergeUniqueMovies, reconcileImportedTypes } from '@/lib/movieIdentity';
+import { getMovieDedupKey, mergeUniqueMovies, reconcileImportedTypes, selectNewMovies } from '@/lib/movieIdentity';
+import { restoreMovie } from '@/lib/library';
 import { localizeReason } from '@/lib/localizeReason';
 import { supabase } from '@/integrations/supabase/client';
 import {
+  insertNewWatchedMovies,
+  insertNewWatchlistMovies,
   loadCloudLibrary,
   removeFromCloudLists,
   upsertDismissedMovie,
   upsertWatchedMovie,
-  upsertWatchedMovies,
   upsertWatchlistMovie,
-  upsertWatchlistMovies,
+  type CloudLibrary,
 } from '@/lib/supabaseMovieStore';
 import { requestGlobalRecommendation, type RecommendationProvider } from '@/lib/globalRecommendation';
 import { ProviderIcon } from '@/components/ProviderIcon';
@@ -45,6 +47,9 @@ import { providerTabClass } from '@/lib/providerTab';
 import { searchMovieByTitle } from '@/lib/titleSearch';
 
 type Tab = 'recommend' | 'history';
+
+// Вернулись в приложение спустя это время — перечитываем облако: вдруг меняли с другого устройства.
+const REFRESH_AFTER_MS = 5 * 60_000;
 
 const loadLocalArray = <T,>(key: string): T[] => {
   try {
@@ -103,87 +108,148 @@ const Index = () => {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  // Текущие списки — и в ref тоже: два быстрых нажатия подряд не должны видеть старые.
+  const libraryRef = useRef<CloudLibrary>({ watched, watchlist: customMovies, dismissed: dismissedMovies });
+  const showLibrary = useCallback((library: CloudLibrary) => {
+    libraryRef.current = library;
+    setWatched(library.watched);
+    setCustomMovies(library.watchlist);
+    setDismissedMovies(library.dismissed);
+    localStorage.setItem('cinema-watched', JSON.stringify(library.watched));
+    localStorage.setItem('cinema-custom-movies', JSON.stringify(library.watchlist));
+    localStorage.setItem('cinema-dismissed-movies', JSON.stringify(library.dismissed));
+  }, []);
+
+  // Записи в облако, которые ещё идут, и счётчик их начал и концов: загрузка библиотеки,
+  // во время которой что-то записывали, вернула список без этой правки.
+  const writesRef = useRef({ version: 0, pending: new Set<Promise<void>>() });
+  const trackWrite = async (write: Promise<void>) => {
+    const writes = writesRef.current;
+    writes.version++;
+    writes.pending.add(write);
+    try {
+      await write;
+    } finally {
+      writes.pending.delete(write);
+      writes.version++;
+    }
+  };
+
+  // run — номер последней загрузки (ответ более ранней не показываем), at — когда она началась.
+  const syncRef = useRef({ run: 0, at: 0 });
+  const syncLibrary = useCallback(async (quiet = false) => {
+    const sync = syncRef.current;
+    const run = ++sync.run;
+    const writes = writesRef.current;
+    sync.at = Date.now();
+    if (!quiet) setSyncStatus('Синхронизируем с облаком...');
+
+    try {
+      // Облако — источник правды. Локальный кеш только для быстрого показа
+      // до загрузки облака; заливать локальное обратно нельзя, иначе
+      // удалённое на одном устройстве воскресает на другом.
+      // Явное добавление / оценка / отклонение пишут в облако через
+      // supabaseMovieStore и обновляют локальный кеш сами.
+      let cloudLibrary: CloudLibrary;
+      let version: number;
+      do {
+        await Promise.allSettled([...writes.pending]);
+        version = writes.version;
+        cloudLibrary = await loadCloudLibrary();
+        if (run !== sync.run) return;
+      } while (version !== writes.version || writes.pending.size > 0);
+
+      showLibrary(cloudLibrary);
+      setSyncStatus('Синхронизировано с Supabase');
+    } catch (error) {
+      if (run !== sync.run) return;
+      console.error(error);
+      setSyncStatus('Ошибка синхронизации, работаем локально');
+      if (!quiet) toast.error(error instanceof Error ? error.message : 'Не удалось синхронизировать библиотеку');
+    }
+  }, [showLibrary]);
+
+  // Зависимость — пользователь, а не session: объект сессии меняется при каждом
+  // обновлении токена, и вся библиотека загружалась заново.
+  const userId = session?.user.id;
   useEffect(() => {
-    let cancelled = false;
+    if (!userId) {
+      setSyncStatus('Локальный режим');
+      return;
+    }
 
-    const syncLibrary = async () => {
-      if (!session) {
-        setSyncStatus('Локальный режим');
-        return;
-      }
-
-      setSyncStatus('Синхронизируем с облаком...');
-
-      try {
-        // Облако — источник правды. Локальный кеш только для быстрого показа
-        // до загрузки облака; заливать локальное обратно нельзя, иначе
-        // удалённое на одном устройстве воскресает на другом.
-        // Явное добавление / оценка / отклонение пишут в облако через
-        // supabaseMovieStore и обновляют локальный кеш сами.
-        const cloudLibrary = await loadCloudLibrary();
-        if (cancelled) return;
-
-        setWatched(cloudLibrary.watched);
-        setCustomMovies(cloudLibrary.watchlist);
-        setDismissedMovies(cloudLibrary.dismissed);
-        localStorage.setItem('cinema-watched', JSON.stringify(cloudLibrary.watched));
-        localStorage.setItem('cinema-custom-movies', JSON.stringify(cloudLibrary.watchlist));
-        localStorage.setItem('cinema-dismissed-movies', JSON.stringify(cloudLibrary.dismissed));
-
-        setSyncStatus('Синхронизировано с Supabase');
-      } catch (error) {
-        if (cancelled) return;
-        console.error(error);
-        setSyncStatus('Ошибка синхронизации, работаем локально');
-        toast.error(error instanceof Error ? error.message : 'Не удалось синхронизировать библиотеку');
-      }
-    };
-
+    const sync = syncRef.current;
     void syncLibrary();
+    const refresh = () => {
+      if (document.visibilityState === 'visible' && Date.now() - sync.at > REFRESH_AFTER_MS) void syncLibrary(true);
+    };
+    document.addEventListener('visibilitychange', refresh);
 
     return () => {
-      cancelled = true;
+      sync.run++;
+      document.removeEventListener('visibilitychange', refresh);
     };
-  }, [session]);
+  }, [userId, syncLibrary]);
+
+  // Изменение одного фильма: показываем сразу, при отказе облака отменяем.
+  const saveChange = async (
+    movie: Movie,
+    next: Partial<CloudLibrary>,
+    write: () => Promise<void>,
+    savedStatus: string,
+  ): Promise<boolean> => {
+    const before = libraryRef.current;
+    showLibrary({ ...before, ...next });
+    if (!session) return true;
+
+    try {
+      await trackWrite(write());
+      setSyncStatus(savedStatus);
+      return true;
+    } catch (error) {
+      console.error(error);
+      showLibrary(restoreMovie(libraryRef.current, before, getMovieDedupKey(movie)));
+      toast.error(`«${movie.titleRu}»: не удалось сохранить, изменение отменено. Проверьте интернет и попробуйте ещё раз.`);
+      // Запись могла пройти наполовину — сверяемся с облаком.
+      void syncLibrary(true);
+      return false;
+    }
+  };
 
   const updateFilter = (key: keyof FilterState) => (value: string | null) => {
     setFilters(prev => ({ ...prev, [key]: value }));
   };
 
   const handleMoviesLoaded = async (result: ParseResult) => {
-    let nextWatched = watched;
-    let nextWatchlist = customMovies;
+    // Сверяемся со свежим облаком, а не с кешем: на новом устройстве он ещё пуст.
+    const known = session ? await loadCloudLibrary() : libraryRef.current;
+    const all = [...known.watched, ...known.watchlist, ...known.dismissed];
 
-    // Тип из файла подгоняем под уже сохранённый: иначе тот же фильм с другим
-    // типом не опознаётся при дедупликации и уезжает второй копией.
-    const library = [...watched, ...customMovies, ...dismissedMovies];
-    const importedWatched = reconcileImportedTypes(result.watched, library);
-    const importedToWatch = reconcileImportedTypes(result.toWatch, library);
-
-    if (importedWatched.length > 0) {
-      nextWatched = mergeUniqueMovies(watched, importedWatched);
-      setWatched(nextWatched);
-      localStorage.setItem('cinema-watched', JSON.stringify(nextWatched));
-    }
-
-    if (importedToWatch.length > 0) {
-      nextWatchlist = mergeUniqueMovies(customMovies, importedToWatch);
-      setCustomMovies(nextWatchlist);
-      localStorage.setItem('cinema-custom-movies', JSON.stringify(nextWatchlist));
-    }
+    // Добавляем только новое: в файле может быть старая выгрузка со старыми оценками.
+    // Тип подгоняем под сохранённый, чтобы фильм в двух списках имел один ключ.
+    const newWatched = reconcileImportedTypes(selectNewMovies(result.watched, known.watched), all);
+    const newToWatch = selectNewMovies(result.toWatch, all);
 
     if (session) {
       try {
         // Последовательно и пачками: параллельный импорт двух списков дерётся
         // за один и тот же auth-лок supabase-js.
-        await upsertWatchedMovies(importedWatched);
-        await upsertWatchlistMovies(importedToWatch);
-        setSyncStatus('Импорт синхронизирован с Supabase');
+        await trackWrite(insertNewWatchedMovies(newWatched).then(() => insertNewWatchlistMovies(newToWatch)));
       } catch (error) {
         console.error(error);
-        toast.error(error instanceof Error ? error.message : 'Не удалось синхронизировать импорт');
+        void syncLibrary(true);
+        throw new Error('Не всё сохранилось. Загрузите файл ещё раз: уже добавленные фильмы пропустятся.');
       }
+      await syncLibrary(true);
+    } else {
+      showLibrary({
+        ...known,
+        watched: [...known.watched, ...newWatched],
+        watchlist: [...known.watchlist, ...newToWatch],
+      });
     }
+
+    return { watched: newWatched.length, toWatch: newToWatch.length };
   };
 
   // justHandled — фильм, который выбрали или отклонили этим же нажатием: в customMovies
@@ -246,134 +312,78 @@ const Index = () => {
     }
   };
 
-  const handleRateMovie = async (movie: Movie, rating: number, notes: string) => {
+  const handleRate = async (movie: Movie, rating: number, notes: string) => {
     const entry: WatchedMovie = { ...movie, rating, notes, watchedAt: new Date().toISOString() };
-    const entryKey = getMovieDedupKey(entry);
-    const updatedWatched = [entry, ...watched.filter(m => getMovieDedupKey(m) !== entryKey)];
-    const updatedDismissed = dismissedMovies.filter(m => getMovieDedupKey(m) !== entryKey);
-    setWatched(updatedWatched);
-    setDismissedMovies(updatedDismissed);
-    localStorage.setItem('cinema-watched', JSON.stringify(updatedWatched));
-    localStorage.setItem('cinema-dismissed-movies', JSON.stringify(updatedDismissed));
-    if (session) {
-      try { await upsertWatchedMovie(entry); setSyncStatus('Оценка сохранена в Supabase'); }
-      catch (error) { console.error(error); toast.error(error instanceof Error ? error.message : 'Не удалось сохранить оценку в облако'); }
-    }
-  };
+    const key = getMovieDedupKey(entry);
+    const others = <T extends Movie>(list: T[]) => list.filter(item => getMovieDedupKey(item) !== key);
+    const { watched, watchlist, dismissed } = libraryRef.current;
+    // Уже просмотренный фильм стоит в «Буду смотреть» намеренно — для повторного просмотра.
+    const isRewatch = watched.some(item => getMovieDedupKey(item) === key);
 
-  const handleRate = async (rating: number, notes: string) => {
-    if (!ratingMovie) return;
-
-    const entry: WatchedMovie = {
-      ...ratingMovie,
-      rating,
-      notes,
-      watchedAt: new Date().toISOString(),
-    };
-
-    const entryKey = getMovieDedupKey(entry);
-    const updatedWatched = [entry, ...watched.filter(movie => getMovieDedupKey(movie) !== entryKey)];
-    const updatedWatchlist = customMovies.filter(movie => getMovieDedupKey(movie) !== entryKey);
-    const updatedDismissed = dismissedMovies.filter(movie => getMovieDedupKey(movie) !== entryKey);
-
-    setWatched(updatedWatched);
-    setCustomMovies(updatedWatchlist);
-    setDismissedMovies(updatedDismissed);
-    localStorage.setItem('cinema-watched', JSON.stringify(updatedWatched));
-    localStorage.setItem('cinema-custom-movies', JSON.stringify(updatedWatchlist));
-    localStorage.setItem('cinema-dismissed-movies', JSON.stringify(updatedDismissed));
     setRatingMovie(null);
     setWatchlistPreview(null);
+    setHistoryPreview(null);
 
-    if (session) {
-      try {
-        await upsertWatchedMovie(entry);
-        setSyncStatus('Оценка сохранена в Supabase');
-      } catch (error) {
-        console.error(error);
-        toast.error(error instanceof Error ? error.message : 'Не удалось сохранить оценку в облако');
-      }
-    }
+    const saved = await saveChange(
+      movie,
+      {
+        watched: [entry, ...others(watched)],
+        watchlist: isRewatch ? watchlist : others(watchlist),
+        dismissed: others(dismissed),
+      },
+      () => upsertWatchedMovie(entry, isRewatch ? ['dismissed'] : ['watchlist', 'dismissed']),
+      'Оценка сохранена в Supabase',
+    );
+    // Не сохранилось — возвращаем окно с введённой оценкой и заметкой.
+    if (!saved) setRatingMovie(current => current ?? entry);
   };
 
   const handleAddToWatchlist = async (movie: Movie) => {
-    const movieKey = getMovieDedupKey(movie);
-    const nextWatchlist = mergeUniqueMovies(
-      [movie],
-      customMovies.filter(item => getMovieDedupKey(item) !== movieKey)
+    const key = getMovieDedupKey(movie);
+    const { watchlist, dismissed } = libraryRef.current;
+    await saveChange(
+      movie,
+      {
+        watchlist: mergeUniqueMovies([movie], watchlist.filter(item => getMovieDedupKey(item) !== key)),
+        dismissed: dismissed.filter(item => getMovieDedupKey(item) !== key),
+      },
+      () => upsertWatchlistMovie({ ...movie, source: movie.source ?? 'ai-chat' }),
+      'Список «Буду смотреть» синхронизирован с Supabase',
     );
-    const nextDismissed = dismissedMovies.filter(item => getMovieDedupKey(item) !== movieKey);
-
-    setCustomMovies(nextWatchlist);
-    setDismissedMovies(nextDismissed);
-    localStorage.setItem('cinema-custom-movies', JSON.stringify(nextWatchlist));
-    localStorage.setItem('cinema-dismissed-movies', JSON.stringify(nextDismissed));
-
-    if (session) {
-      try {
-        await upsertWatchlistMovie({ ...movie, source: movie.source ?? 'ai-chat' });
-        setSyncStatus('Список «Буду смотреть» синхронизирован с Supabase');
-      } catch (error) {
-        console.error(error);
-        toast.error(error instanceof Error ? error.message : 'Не удалось сохранить список «Буду смотреть»');
-      }
-    }
   };
 
   const handleDismissMovie = async (movie: Movie) => {
-    const movieKey = getMovieDedupKey(movie);
-    const nextDismissed = mergeUniqueMovies(
-      [movie],
-      dismissedMovies.filter(item => getMovieDedupKey(item) !== movieKey)
+    const key = getMovieDedupKey(movie);
+    const { watchlist, dismissed } = libraryRef.current;
+    await saveChange(
+      movie,
+      {
+        dismissed: mergeUniqueMovies([movie], dismissed.filter(item => getMovieDedupKey(item) !== key)),
+        watchlist: watchlist.filter(item => getMovieDedupKey(item) !== key),
+      },
+      () => upsertDismissedMovie({ ...movie, source: movie.source ?? 'ai-chat' }),
+      'Фильм исключен из будущих подборов',
     );
-    const nextWatchlist = customMovies.filter(item => getMovieDedupKey(item) !== movieKey);
-
-    setDismissedMovies(nextDismissed);
-    setCustomMovies(nextWatchlist);
-    localStorage.setItem('cinema-dismissed-movies', JSON.stringify(nextDismissed));
-    localStorage.setItem('cinema-custom-movies', JSON.stringify(nextWatchlist));
-
-    if (session) {
-      try {
-        await upsertDismissedMovie({ ...movie, source: movie.source ?? 'ai-chat' });
-        setSyncStatus('Фильм исключен из будущих подборов');
-      } catch (error) {
-        console.error(error);
-        toast.error(error instanceof Error ? error.message : 'Не удалось сохранить отказ');
-      }
-    }
   };
 
   const handleRemoveFromWatchlist = async (movie: Movie) => {
-    const movieKey = getMovieDedupKey(movie);
-    const nextWatchlist = customMovies.filter(item => getMovieDedupKey(item) !== movieKey);
-    setCustomMovies(nextWatchlist);
-    localStorage.setItem('cinema-custom-movies', JSON.stringify(nextWatchlist));
-    if (session) {
-      try {
-        await removeFromCloudLists(movieKey, ['watchlist']);
-        setSyncStatus('Фильм удалён из "Буду смотреть"');
-      } catch (error) {
-        console.error(error);
-        toast.error('Не удалось удалить из облака');
-      }
-    }
+    const key = getMovieDedupKey(movie);
+    await saveChange(
+      movie,
+      { watchlist: libraryRef.current.watchlist.filter(item => getMovieDedupKey(item) !== key) },
+      () => removeFromCloudLists(key, ['watchlist']),
+      'Фильм удалён из "Буду смотреть"',
+    );
   };
 
   const handleRemoveFromDismissed = async (movie: Movie) => {
-    const movieKey = getMovieDedupKey(movie);
-    const nextDismissed = dismissedMovies.filter(item => getMovieDedupKey(item) !== movieKey);
-    setDismissedMovies(nextDismissed);
-    localStorage.setItem('cinema-dismissed-movies', JSON.stringify(nextDismissed));
-    if (session) {
-      try {
-        await removeFromCloudLists(movieKey, ['dismissed']);
-        setSyncStatus('Фильм удалён из исключённых');
-      } catch (error) {
-        console.error(error);
-        toast.error('Не удалось удалить из облака');
-      }
-    }
+    const key = getMovieDedupKey(movie);
+    await saveChange(
+      movie,
+      { dismissed: libraryRef.current.dismissed.filter(item => getMovieDedupKey(item) !== key) },
+      () => removeFromCloudLists(key, ['dismissed']),
+      'Фильм удалён из исключённых',
+    );
   };
 
   const resetFilters = () => {
@@ -698,7 +708,7 @@ const Index = () => {
                 </p>
               )}
 
-              <FileUpload onMoviesLoaded={result => void handleMoviesLoaded(result)} />
+              <FileUpload onMoviesLoaded={handleMoviesLoaded} />
             </motion.div>
           ) : (
             <motion.div
@@ -724,7 +734,7 @@ const Index = () => {
         {ratingMovie && (
           <RatingModal
             movie={ratingMovie}
-            onSubmit={(rating, notes) => void handleRate(rating, notes)}
+            onSubmit={(rating, notes) => void handleRate(ratingMovie, rating, notes)}
             onClose={() => setRatingMovie(null)}
           />
         )}
@@ -819,7 +829,7 @@ const Index = () => {
                 />
                 <motion.button
                   whileTap={{ scale: 0.97 }}
-                  onClick={() => { void handleRateMovie(historyPreview, historyRating, historyNotes); setHistoryPreview(null); }}
+                  onClick={() => void handleRate(historyPreview, historyRating, historyNotes)}
                   className="w-full bg-primary text-primary-foreground py-3 rounded-xl font-semibold text-sm"
                 >
                   Сохранить оценку
