@@ -84,6 +84,7 @@ export function buildFilterSummary(filters: FilterState): string[] {
     filters.context ? `context=${filters.context}` : null,
     filters.format ? `format=${filters.format}` : null,
     filters.genre ? `genre=${filters.genre}` : null,
+    filters.country ? `страна производства (обязательно)=${filters.country}` : null,
     filters.mood ? `mood=${filters.mood}` : null,
     filters.company ? `company=${filters.company}` : null,
   ].filter((value): value is string => Boolean(value));

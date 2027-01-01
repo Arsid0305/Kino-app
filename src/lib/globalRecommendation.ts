@@ -1,6 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { FilterState, Movie, WatchedMovie } from './movieTypes';
 import { buildFilterSummary, buildTasteProfileSummary, toMovieContext } from './tasteProfile';
+import { matchesCountry } from './country';
 import { getMovieDedupKey, getTitleOnlyKey } from './movieIdentity';
 
 const RECOMMENDATION_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/movie-recommendation`;
@@ -108,6 +109,8 @@ export async function requestGlobalRecommendation(
 
   return allMovies.filter(m =>
     !excludedKeys.has(getMovieDedupKey(m)) &&
-    !excludedTitles.has(getTitleOnlyKey(m))
+    !excludedTitles.has(getTitleOnlyKey(m)) &&
+    // Модель может нарушить фильтр. Если страну она не указала — не отбрасываем.
+    (!filters.country || !m.country || matchesCountry(m.country, filters.country))
   );
 }

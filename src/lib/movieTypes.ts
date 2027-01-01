@@ -34,6 +34,7 @@ export interface FilterState {
   context: string | null;
   format: string | null;
   genre: string | null;
+  country: string | null;
   mood: string | null;
   company: string | null;
 }
@@ -73,6 +74,20 @@ export const GENRE_OPTIONS = [
   { value: 'horror', label: 'Ужасы', icon: '👻' },
   { value: 'sport', label: 'Спорт', icon: '⚽' },
   { value: 'historical', label: 'Исторический', icon: '🏛️' },
+];
+
+// value — название как на Кинопоиске: по нему же сравниваем с movie.country.
+// Набор — самые частые страны в библиотеке владелицы (2027-01-01).
+export const COUNTRY_OPTIONS = [
+  { value: 'США', label: 'США', icon: '🇺🇸' },
+  { value: 'Великобритания', label: 'Британия', icon: '🇬🇧' },
+  { value: 'Франция', label: 'Франция', icon: '🇫🇷' },
+  { value: 'Россия', label: 'Россия', icon: '🇷🇺' },
+  { value: 'СССР', label: 'СССР', icon: '⭐' },
+  { value: 'Италия', label: 'Италия', icon: '🇮🇹' },
+  { value: 'Германия', label: 'Германия', icon: '🇩🇪' },
+  { value: 'Испания', label: 'Испания', icon: '🇪🇸' },
+  { value: 'Япония', label: 'Япония', icon: '🇯🇵' },
 ];
 
 export const MOOD_OPTIONS = [
