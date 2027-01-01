@@ -2,7 +2,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { FilterState, Movie, WatchedMovie } from './movieTypes';
 import { buildFilterSummary, buildTasteProfileSummary, toMovieContext } from './tasteProfile';
 import { matchesCountry } from './country';
-import { getMovieDedupKey, getTitleOnlyKey } from './movieIdentity';
+import { collectTitleKeys, getMovieDedupKey, getTitleKeys } from './movieIdentity';
 
 const RECOMMENDATION_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/movie-recommendation`;
 
@@ -52,6 +52,8 @@ export async function requestGlobalRecommendation(
     throw new Error('Нужно войти в облачный аккаунт, чтобы получить глобальную рекомендацию.');
   }
 
+  const forbiddenTitles = collectTitleKeys(dismissed, watchlist, watched);
+
   const response = await fetch(RECOMMENDATION_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
@@ -66,11 +68,7 @@ export async function requestGlobalRecommendation(
       // Полный чёрный список названий — нужен серверу для пост-фильтра.
       // Модели в промпт уходит только 80, но фильтровать ответ надо по ВСЕМ,
       // иначе повторно вылезет что-то из давно просмотренного вне окна.
-      forbiddenTitles: [
-        ...watched.map(getTitleOnlyKey),
-        ...watchlist.map(getTitleOnlyKey),
-        ...dismissed.map(getTitleOnlyKey),
-      ].filter(Boolean),
+      forbiddenTitles,
     }),
   });
 
@@ -99,17 +97,11 @@ export async function requestGlobalRecommendation(
     ...watchlist.map(getMovieDedupKey),
     ...dismissed.map(getMovieDedupKey),
   ]);
-  const excludedTitles = new Set(
-    [
-      ...watched.map(getTitleOnlyKey),
-      ...watchlist.map(getTitleOnlyKey),
-      ...dismissed.map(getTitleOnlyKey),
-    ].filter(Boolean)
-  );
+  const excludedTitles = new Set(forbiddenTitles);
 
   return allMovies.filter(m =>
     !excludedKeys.has(getMovieDedupKey(m)) &&
-    !excludedTitles.has(getTitleOnlyKey(m)) &&
+    !getTitleKeys(m).some(key => excludedTitles.has(key)) &&
     // Модель может нарушить фильтр. Если страну она не указала — не отбрасываем.
     (!filters.country || !m.country || matchesCountry(m.country, filters.country))
   );

@@ -6,11 +6,25 @@ function normalizeText(value: string | undefined): string {
   return (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-// Ключ только по названию — без года и типа. Нужен для чёрного списка LLM:
-// модель часто выдумывает не тот год (напр. «Завтрак у Тиффани 2018» вместо 1961),
-// и точное сравнение через getMovieDedupKey не сработает — а по названию поймает.
-export function getTitleOnlyKey(movie: Pick<Movie, 'title' | 'titleRu'> | { titleRu?: string; title?: string }): string {
-  return normalizeText(movie.titleRu || movie.title);
+// Мягче normalizeText: «ё» = «е», кавычки и знаки препинания не важны.
+// Только для сравнения названий. В movie_key не использовать — это ключ строк в базе.
+// Та же нормализация — normalizeTitle в supabase/functions/_shared/input.ts.
+function normalizeTitleForMatch(value: string | undefined): string {
+  return (value ?? '').toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+// Названия фильма без года и типа: русское и оригинальное. Нужны для чёрного списка LLM:
+// модель выдумывает не тот год («Завтрак у Тиффани 2018» вместо 1961) и каждый раз
+// по-своему переводит название («Только убийства в здании» / «Убийства в одном здании»),
+// поэтому одного русского названия мало.
+export function getTitleKeys(movie: { titleRu?: string; title?: string }): string[] {
+  return [...new Set([movie.titleRu, movie.title].map(normalizeTitleForMatch).filter(Boolean))];
+}
+
+// Все названия из списков без повторов. Сервер обрезает хвост длинного списка,
+// поэтому первыми передавать самые важные списки.
+export function collectTitleKeys(...lists: { titleRu?: string; title?: string }[][]): string[] {
+  return [...new Set(lists.flat().flatMap(getTitleKeys))];
 }
 
 export function getMovieIdentityKey(movie: MovieIdentity): string {

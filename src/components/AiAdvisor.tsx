@@ -13,7 +13,7 @@ const moodLabel = (m: string) => {
 };
 import { buildFilterSummary, buildTasteProfileSummary, toMovieContext } from '@/lib/tasteProfile';
 import { loadChatMessages, saveChatMessage, StoredChatMessage } from '@/lib/chatStore';
-import { getMovieDedupKey, getTitleOnlyKey } from '@/lib/movieIdentity';
+import { collectTitleKeys, getMovieDedupKey } from '@/lib/movieIdentity';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import { providerTabClass } from '@/lib/providerTab';
 
@@ -216,11 +216,7 @@ export const AiAdvisor = ({
           // Полный чёрный список названий — нужен серверу для пост-фильтра.
           // Модели в промпт уходит только MAX_MOVIES_IN_CONTEXT, но фильтровать
           // ответ надо по ВСЕМ, иначе LLM снова предложит давно просмотренный.
-          forbiddenTitles: [
-            ...watchedMovies.map(getTitleOnlyKey),
-            ...watchlistMovies.map(getTitleOnlyKey),
-            ...dismissedMovies.map(getTitleOnlyKey),
-          ].filter(Boolean),
+          forbiddenTitles: collectTitleKeys(dismissedMovies, watchlistMovies, watchedMovies),
         }),
       });
 
