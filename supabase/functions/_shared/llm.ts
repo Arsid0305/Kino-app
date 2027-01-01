@@ -7,19 +7,22 @@
 export type Provider = "claude" | "gpt4o" | "gemini" | "deepseek";
 export const ALL_PROVIDERS: Provider[] = ["claude", "gpt4o", "gemini", "deepseek"];
 
-export const DEFAULT_MODELS: Record<Provider, string> = {
-  claude: "claude-sonnet-5-5",
+// Сверено со страницами провайдеров 2027-01-01. ID моделей — только здесь:
+// раньше их перекрывали секреты Supabase, и забытый OPENAI_MODEL=gpt-5-mini
+// ломал GPT, хотя в коде стояла живая модель.
+export const MODELS: Record<Provider, string> = {
+  claude: "claude-sonnet-5-6",
   gpt4o: "gpt-6-luna",
-  gemini: "gemini-3.6-flash",
-  deepseek: "deepseek-v4-flash",
+  gemini: "gemini-helium",
+  deepseek: "deepseek-flash",
 };
 
-// Секрет Supabase с ключом и необязательный секрет с моделью.
-const ENV: Record<Provider, { key: string; model: string }> = {
-  claude: { key: "ANTHROPIC_API_KEY", model: "ANTHROPIC_MODEL" },
-  gpt4o: { key: "OPENAI_API_KEY", model: "OPENAI_MODEL" },
-  gemini: { key: "GOOGLE_API_KEY", model: "GEMINI_MODEL" },
-  deepseek: { key: "DEEPSEEK_API_KEY", model: "DEEPSEEK_MODEL" },
+// Секреты Supabase с ключами.
+const API_KEYS: Record<Provider, string> = {
+  claude: "ANTHROPIC_API_KEY",
+  gpt4o: "OPENAI_API_KEY",
+  gemini: "GOOGLE_API_KEY",
+  deepseek: "DEEPSEEK_API_KEY",
 };
 
 // Порядок фолбэка — как в WB-Bot: выбранный провайдер (с одним повтором),
@@ -39,7 +42,7 @@ export type Env = (name: string) => string | undefined;
 export interface LlmRequest {
   system: string;
   messages: ChatMessage[];
-  // Gemini и DeepSeek. OpenAI reasoning и Claude 5.5 temperature не принимают.
+  // Только DeepSeek. OpenAI reasoning, Claude 5.x и Gemini Helium temperature не принимают.
   temperature: number;
   json: boolean;
   // Gemini с поиском Google (ai-chat). Несовместим с JSON-mime у Gemini.
@@ -101,9 +104,9 @@ export async function callProvider(
   timeoutMs = ATTEMPT_TIMEOUT_MS,
   fetchFn: FetchFn = fetch,
 ): Promise<string> {
-  const key = env(ENV[provider].key);
-  if (!key) throw new LlmError(`${ENV[provider].key} не настроен`);
-  const model = env(ENV[provider].model) || DEFAULT_MODELS[provider];
+  const key = env(API_KEYS[provider]);
+  if (!key) throw new LlmError(`${API_KEYS[provider]} не настроен`);
+  const model = MODELS[provider];
 
   switch (provider) {
     case "claude": {
@@ -137,7 +140,11 @@ export async function callProvider(
         if (last && last.role === role) last.parts[0].text += "\n" + m.content;
         else contents.push({ role, parts: [{ text: m.content }] });
       }
-      const generationConfig: Record<string, unknown> = { maxOutputTokens: MAX_TOKENS, temperature: req.temperature };
+      const generationConfig: Record<string, unknown> = {
+        maxOutputTokens: MAX_TOKENS,
+        // По умолчанию у Helium "high" — дольше и дороже, подбору это не нужно.
+        thinkingConfig: { thinkingLevel: "medium" },
+      };
       if (req.json && !req.geminiSearch) generationConfig.responseMimeType = "application/json";
       const d = await post(fetchFn,
         // Ключ в заголовке, а не в URL: URL попадает в исключения fetch и логи.
@@ -169,7 +176,7 @@ export async function callWithFallback<T>(
   now: () => number = Date.now,
 ): Promise<{ result: T; provider: Provider }> {
   const plan: Provider[] = [preferred, preferred, ...FALLBACK_ORDER.filter(p => p !== preferred)]
-    .filter(p => Boolean(env(ENV[p].key)));
+    .filter(p => Boolean(env(API_KEYS[p])));
   if (plan.length === 0) throw new LlmError("Ни один ключ провайдера не настроен");
 
   const deadline = now() + TOTAL_BUDGET_MS;
