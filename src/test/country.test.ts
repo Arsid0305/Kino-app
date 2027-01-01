@@ -3,6 +3,7 @@ import { matchesCountry } from '@/lib/country';
 import { getRecommendation } from '@/lib/movieEngine';
 import { requestGlobalRecommendation } from '@/lib/globalRecommendation';
 import { buildFilterSummary } from '@/lib/tasteProfile';
+import { COUNTRY_GROUPS } from '@/lib/movieTypes';
 import type { FilterState, Movie } from '@/lib/movieTypes';
 
 vi.mock('@/integrations/supabase/client', () => ({
@@ -33,12 +34,22 @@ describe('matchesCountry', () => {
 
   it('понимает варианты записи', () => {
     expect(matchesCountry('Великобритания, Германия (ФРГ)', 'Германия')).toBe(true);
+    expect(matchesCountry('США, Корея Южная', 'Южная Корея')).toBe(true);
     expect(matchesCountry('Англия', 'Великобритания')).toBe(true);
   });
 
   it('СССР и Россия — разные страны, пустая страна не подходит', () => {
     expect(matchesCountry('СССР', 'Россия')).toBe(false);
     expect(matchesCountry(undefined, 'Россия')).toBe(false);
+  });
+});
+
+describe('COUNTRY_GROUPS', () => {
+  it('без повторов, вторая группа по алфавиту', () => {
+    const all = COUNTRY_GROUPS.flatMap(g => g.options);
+    expect(new Set(all).size).toBe(all.length);
+    const rest = COUNTRY_GROUPS[1].options;
+    expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b, 'ru')));
   });
 });
 
