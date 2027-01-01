@@ -1,5 +1,10 @@
 # TODO
 
+## [2027-01-01 — актуально] Модели ИИ и выкладка
+
+- [ ] **Починить автовыкладку Edge Functions.** `deploy.yml` падает с `401 Invalid access token` (2026-10-01, 2027-01-01): секрет GitHub `SBP_ACCESS_TOKEN` недействителен. Владелица: создать новый токен в Supabase (Account → Access Tokens, права Edge Functions read-write), затем в GitHub `kino-app` → Settings → Secrets and variables → Actions обновить `SBP_ACCESS_TOKEN`. Потом перезапустить `deploy.yml` и проверить, что он зелёный. До починки — выкладка вручную через Supabase MCP.
+- [ ] **Проверить живые ответы новых моделей** (#94; выложены `movie-recommendation` v49, `ai-chat` v45). Владелица нажимает «Подобрать» по разу с GPT, Claude, Gemini, DeepSeek; Claude смотрит журнал функции, строки «LLM … не ответил». Ключ Claude в октябре 2026 давал 401, возможно, нужен новый.
+
 ## [2026-10-03 — актуально]
 
 **Сессия 2026-10-01…03 (Фаза 2, модели, аудит).** Сделано и смержено: #80–#86 — правила из AI_OS, автомерж удалён, модели + фолбэк (`_shared/llm.ts`), аудит (права на rate limit, ключ по `user.id`, baseline `kino`, legacy-таблицы удалены, zod, чистка edge functions, промпты без нажима), `CLAUDE.md` по факту, `deploy.yml` работает (новый `SBP_ACCESS_TOKEN`, только Edge Functions read-write), лимит названий в промпте 150.
