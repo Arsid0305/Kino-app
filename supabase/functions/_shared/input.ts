@@ -9,7 +9,7 @@ export const LIMITS = {
   title: 200,
   filter: 100,
   filters: 12,
-  forbiddenTitles: 2000,
+  forbiddenTitles: 5000,
   tasteProfile: 2000,
   message: 2000,
   messages: 20,
@@ -76,8 +76,10 @@ export function sanitizeTasteProfile(raw: string): string {
 }
 
 // Одна нормализация для обеих сторон фильтра — и для списка запрещённых,
-// и для названий из ответа модели. Раньше у ответа не схлопывались пробелы.
-export const normalizeTitle = (v: string) => v.trim().toLowerCase().replace(/\s+/g, " ");
+// и для названий из ответа модели. «ё» = «е», кавычки и знаки препинания не важны.
+// Та же нормализация — normalizeTitleForMatch в src/lib/movieIdentity.ts.
+export const normalizeTitle = (v: string) =>
+  v.toLowerCase().replace(/ё/g, "е").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 export function isForbidden(movie: unknown, forbidden: Set<string>): boolean {
   if (!movie || typeof movie !== "object") return true;

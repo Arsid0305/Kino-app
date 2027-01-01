@@ -29,7 +29,7 @@ describe('recommendationBody: ограничения длины', () => {
   it('фильтры и запрещённые названия обрезаются', () => {
     const r = recommendationBody.parse({
       filters: Array.from({ length: 50 }, () => 'f'.repeat(500)),
-      forbiddenTitles: [...Array.from({ length: 3000 }, (_, i) => `t${i}`), 42],
+      forbiddenTitles: [...Array.from({ length: LIMITS.forbiddenTitles + 1000 }, (_, i) => `t${i}`), 42],
       tasteProfile: 'x'.repeat(5000),
     });
     expect(r.filters).toHaveLength(LIMITS.filters);
@@ -53,6 +53,15 @@ describe('фильтр уже просмотренного', () => {
   it('одинаковая нормализация: двойные пробелы и регистр в ответе модели', () => {
     expect(isForbidden({ titleRu: '  Отпуск  по   обмену ' }, set)).toBe(true);
     expect(isForbidden({ titleRu: 'Другой фильм' }, set)).toBe(false);
+  });
+  it('другой русский перевод ловится по оригинальному названию', () => {
+    const forbidden = new Set(['Only Murders in the Building'].map(normalizeTitle));
+    expect(isForbidden({ titleRu: 'Убийства в одном здании', title: 'Only Murders in the Building' }, forbidden)).toBe(true);
+  });
+  it('«ё» и кавычки не мешают сравнению', () => {
+    const forbidden = new Set(['Зеленая книга', 'Отель "Гранд Будапешт"'].map(normalizeTitle));
+    expect(isForbidden({ titleRu: 'Зелёная книга' }, forbidden)).toBe(true);
+    expect(isForbidden({ titleRu: 'Отель «Гранд Будапешт»' }, forbidden)).toBe(true);
   });
   it('не-объект из ответа модели отбрасывается', () => {
     expect(isForbidden('строка', set)).toBe(true);

@@ -186,30 +186,40 @@ const Index = () => {
     }
   };
 
-  const getMovie = useCallback(async () => {
+  // justHandled — фильм, который выбрали или отклонили этим же нажатием: в customMovies
+  // и dismissedMovies он попадёт только после перерисовки, а запрос уходит сейчас.
+  const getMovie = useCallback(async (justHandled?: { watchlist?: Movie; dismissed?: Movie }) => {
     setLoadingRecommendation(true);
 
-    // Страна отсекает фильмы жёстко, поэтому пустой результат объясняем.
+    const watchlist = justHandled?.watchlist ? [justHandled.watchlist, ...customMovies] : customMovies;
+    const dismissed = justHandled?.dismissed ? [justHandled.dismissed, ...dismissedMovies] : dismissedMovies;
+
+    // Всё предложенное могло оказаться уже выбранным или не из той страны — пустой результат объясняем.
     const showMovies = (movies: Movie[]) => {
       setRecommendations(movies);
-      if (movies.length === 0 && filters.country) {
-        toast.info(`Не нашлось подходящего фильма, страна: ${filters.country}. Попробуйте ещё раз или снимите фильтр.`);
+      if (movies.length === 0) {
+        toast.info(filters.country
+          ? `Не нашлось подходящего фильма, страна: ${filters.country}. Попробуйте ещё раз или снимите фильтр.`
+          : 'Нового фильма не нашлось. Попробуйте ещё раз.');
       }
     };
 
     try {
       if (session) {
-        const aiMovies = await requestGlobalRecommendation(filters, watched, customMovies, dismissedMovies, recommendationProvider);
+        const aiMovies = await requestGlobalRecommendation(filters, watched, watchlist, dismissed, recommendationProvider);
         showMovies(aiMovies);
         return;
       }
 
-      const localMovie = getRecommendation(filters, watched, customMovies, dismissedMovies);
+      const localMovie = getRecommendation(
+        filters, watched, customMovies, justHandled?.watchlist ? [justHandled.watchlist, ...dismissed] : dismissed,
+      );
       showMovies(localMovie ? [localMovie] : []);
     } catch (error) {
       console.error(error);
       toast.error(error instanceof Error ? error.message : 'Не удалось получить рекомендацию');
-      const fallbackMovie = getRecommendation(filters, watched, customMovies, dismissedMovies);
+      // Запасной вариант — только из встроенной базы: из «Буду смотреть» фильм уже выбран.
+      const fallbackMovie = getRecommendation(filters, watched, [], [...dismissed, ...watchlist]);
       showMovies(fallbackMovie ? [fallbackMovie] : []);
     } finally {
       setLoadingRecommendation(false);
@@ -533,13 +543,13 @@ const Index = () => {
                       void handleAddToWatchlist(m);
                       const remaining = recommendations.filter(r => r.id !== m.id);
                       setRecommendations(remaining);
-                      if (remaining.length === 0) void getMovie();
+                      if (remaining.length === 0) void getMovie({ watchlist: m });
                     }}
                     onSkip={() => {
                       void handleDismissMovie(movie);
                       const remaining = recommendations.filter(r => r.id !== movie.id);
                       setRecommendations(remaining);
-                      if (remaining.length === 0) void getMovie();
+                      if (remaining.length === 0) void getMovie({ dismissed: movie });
                     }}
                   />
                 ))}
