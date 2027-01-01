@@ -83,11 +83,13 @@ supabase/migrations/20260423_cloud_sync.sql
 SUPABASE_URL=
 SUPABASE_ANON_KEY=
 OPENAI_API_KEY=
-OPENAI_MODEL=gpt-5-mini
-OPENAI_REASONING_EFFORT=minimal
-OPENAI_RECOMMENDATION_MODEL=gpt-4o-mini
+DEEPSEEK_API_KEY=
+GOOGLE_API_KEY=
+ANTHROPIC_API_KEY=
 ALLOWED_ORIGINS=https://your-vercel-domain.vercel.app
 ```
+
+ID моделей секретами не задаются — только в `supabase/functions/_shared/llm.ts`.
 
 ## Deploy функций
 

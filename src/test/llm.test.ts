@@ -40,7 +40,7 @@ describe('callProvider: параметры запроса', () => {
   };
   it('Claude: новый ID, без temperature, лимит 16000', async () => {
     const { body } = await capture('claude');
-    expect(body.model).toBe('claude-sonnet-5-5');
+    expect(body.model).toBe('claude-sonnet-5-6');
     expect(body.temperature).toBeUndefined();
     expect(body.max_tokens).toBe(MAX_TOKENS);
   });
@@ -51,15 +51,23 @@ describe('callProvider: параметры запроса', () => {
     expect(body.max_tokens).toBeUndefined();
     expect(body.temperature).toBeUndefined();
   });
-  it('DeepSeek и Gemini: новые ID, temperature передаётся', async () => {
+  it('DeepSeek и Gemini: новые ID, temperature только у DeepSeek', async () => {
     const ds = await capture('deepseek');
-    expect(ds.body.model).toBe('deepseek-v4-flash');
+    expect(ds.body.model).toBe('deepseek-flash');
     expect(ds.body.temperature).toBe(1);
     const g = await capture('gemini');
-    expect(g.url).toContain('gemini-3.6-flash');
+    expect(g.url).toContain('gemini-helium');
     expect(g.url).not.toContain('key=');
     expect(g.headers['x-goog-api-key']).toBe('k');
     expect(g.body.generationConfig.maxOutputTokens).toBe(MAX_TOKENS);
+    expect(g.body.generationConfig.temperature).toBeUndefined();
+  });
+  it('старый секрет OPENAI_MODEL не перекрывает модель из кода', async () => {
+    const env = (n: string) => (n === 'OPENAI_MODEL' ? 'gpt-5-mini' : allKeys(n));
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] })));
+    await callProvider('gpt4o', req, env, 1000, fetchFn as unknown as typeof fetch);
+    const [, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string).model).toBe('gpt-6-luna');
   });
 });
 
