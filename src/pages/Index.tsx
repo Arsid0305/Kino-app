@@ -471,9 +471,9 @@ const Index = () => {
               <FilterSection title="Контекст" options={CONTEXT_OPTIONS} selected={filters.context} onSelect={updateFilter('context')} cols={3} />
               <FilterSection title="Формат" options={FORMAT_OPTIONS} selected={filters.format} onSelect={updateFilter('format')} cols={3} />
               <FilterSection title="Жанр" options={GENRE_OPTIONS} selected={filters.genre} onSelect={updateFilter('genre')} cols={3} />
-              <FilterSelect title="Страна" placeholder="Любая страна" groups={COUNTRY_GROUPS} selected={filters.country} onSelect={updateFilter('country')} />
               <FilterSection title="Настроение" options={MOOD_OPTIONS} selected={filters.mood} onSelect={updateFilter('mood')} cols={3} />
               <FilterSection title="Компания" options={COMPANY_OPTIONS} selected={filters.company} onSelect={updateFilter('company')} cols={3} />
+              <FilterSelect title="Страна" placeholder="Любая страна" groups={COUNTRY_GROUPS} selected={filters.country} onSelect={updateFilter('country')} />
 
               <AnimatePresence>
                 {hasFilters && (
