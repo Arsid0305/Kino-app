@@ -8,6 +8,7 @@ const emptyFilters: FilterState = {
   context: null,
   format: null,
   genre: null,
+  country: null,
   mood: null,
   company: null,
 };

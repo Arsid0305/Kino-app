@@ -20,6 +20,7 @@ import {
   CONTEXT_OPTIONS,
   FORMAT_OPTIONS,
   GENRE_OPTIONS,
+  COUNTRY_OPTIONS,
   MOOD_OPTIONS,
   COMPANY_OPTIONS,
 } from '@/lib/movieTypes';
@@ -61,6 +62,7 @@ const Index = () => {
     context: null,
     format: null,
     genre: null,
+    country: null,
     mood: null,
     company: null,
   });
@@ -186,20 +188,28 @@ const Index = () => {
   const getMovie = useCallback(async () => {
     setLoadingRecommendation(true);
 
+    // Страна отсекает фильмы жёстко, поэтому пустой результат объясняем.
+    const showMovies = (movies: Movie[]) => {
+      setRecommendations(movies);
+      if (movies.length === 0 && filters.country) {
+        toast.info(`Не нашлось подходящего фильма, страна: ${filters.country}. Попробуйте ещё раз или снимите фильтр.`);
+      }
+    };
+
     try {
       if (session) {
         const aiMovies = await requestGlobalRecommendation(filters, watched, customMovies, dismissedMovies, recommendationProvider);
-        setRecommendations(aiMovies);
+        showMovies(aiMovies);
         return;
       }
 
       const localMovie = getRecommendation(filters, watched, customMovies, dismissedMovies);
-      setRecommendations(localMovie ? [localMovie] : []);
+      showMovies(localMovie ? [localMovie] : []);
     } catch (error) {
       console.error(error);
       toast.error(error instanceof Error ? error.message : 'Не удалось получить рекомендацию');
       const fallbackMovie = getRecommendation(filters, watched, customMovies, dismissedMovies);
-      setRecommendations(fallbackMovie ? [fallbackMovie] : []);
+      showMovies(fallbackMovie ? [fallbackMovie] : []);
     } finally {
       setLoadingRecommendation(false);
     }
@@ -356,7 +366,7 @@ const Index = () => {
   };
 
   const resetFilters = () => {
-    setFilters({ type: null, timeOfDay: null, context: null, format: null, genre: null, mood: null, company: null });
+    setFilters({ type: null, timeOfDay: null, context: null, format: null, genre: null, country: null, mood: null, company: null });
   };
 
   const handleSendOtp = async (email: string) => {
@@ -460,6 +470,7 @@ const Index = () => {
               <FilterSection title="Контекст" options={CONTEXT_OPTIONS} selected={filters.context} onSelect={updateFilter('context')} cols={3} />
               <FilterSection title="Формат" options={FORMAT_OPTIONS} selected={filters.format} onSelect={updateFilter('format')} cols={3} />
               <FilterSection title="Жанр" options={GENRE_OPTIONS} selected={filters.genre} onSelect={updateFilter('genre')} cols={3} />
+              <FilterSection title="Страна" options={COUNTRY_OPTIONS} selected={filters.country} onSelect={updateFilter('country')} cols={3} />
               <FilterSection title="Настроение" options={MOOD_OPTIONS} selected={filters.mood} onSelect={updateFilter('mood')} cols={3} />
               <FilterSection title="Компания" options={COMPANY_OPTIONS} selected={filters.company} onSelect={updateFilter('company')} cols={3} />
 
